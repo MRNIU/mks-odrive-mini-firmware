@@ -1,0 +1,108 @@
+// From Firmware: g++ -std=c++17 -O2 -ITests/can_simple -IMotorControl -Icommunication/can
+//   Tests/can_simple/test.cpp communication/can/can_simple.cpp -o Tests/can_simple.exe
+#include "can_simple.hpp"
+#include "odrive_main.h"
+#include <vector>
+
+struct Bus : CanBusBase {
+    std::vector<can_Message_t> sent;
+    CanSubscription subscription;
+    on_can_message_cb_t receive;
+    void* context;
+    bool subscribe(const MsgIdFilterSpecs&, on_can_message_cb_t cb, void* ctx,
+                   CanSubscription** handle) override {
+        receive = cb;
+        context = ctx;
+        *handle = &subscription;
+        return true;
+    }
+    bool unsubscribe(CanSubscription*) override { return true; }
+    bool send_message(const can_Message_t& msg) override {
+        assert(!critical_depth);
+        sent.push_back(msg);
+        return true;
+    }
+};
+
+static void test_estimates() {
+    Bus bus;
+    CANSimple server(&bus);
+    auto& axis = axes[0];
+    axis.config_.can.encoder_rate_ms = 10;
+    assert(server.init());
+
+    // A skipped periodic sample must consume its slot, even if no frame was queued.
+    auto check = [&](std::optional<float2D> expected) {
+        now_ms += 10;
+        assert(server.service_stack() == 10);
+        assert(bus.sent.size() == (expected ? 1u : 0u));
+        can_Message_t rtr;
+        rtr.id = 0x029;
+        rtr.rtr = true;
+        bus.receive(bus.context, rtr);
+        assert(bus.sent.size() == (expected ? 2u : 0u));
+        for (const auto& msg : bus.sent) {
+            assert(msg.id == 0x029 && !msg.isExt && !msg.rtr && msg.len == 8);
+            float values[2];
+            std::memcpy(values, msg.buf, 8);
+            assert(values[0] == expected->first && values[1] == expected->second);
+        }
+        bus.sent.clear();
+    };
+
+    auto& encoder = axis.encoder_;
+    check(std::nullopt); // no estimate yet
+    encoder.pos_estimate_ = 2;
+    encoder.vel_estimate_ = 3;
+    check(float2D{2, 3}); // Idle before the first closed loop
+
+    auto& load = axes[1].encoder_;
+    load.pos_estimate_ = 4;
+    load.vel_estimate_ = -5;
+    axis.controller_.config_.load_encoder_axis = 1;
+    check(std::nullopt); // axis1 sampling disabled
+    odrv.encoder_axis_count_ = 2;
+    check(float2D{4, -5});
+
+    axis.current_state_ = Axis::AXIS_STATE_CLOSED_LOOP_CONTROL;
+    axis.motor_.is_armed_ = true;
+    axis.controller_.pos_estimate_linear_src_.connect_to(&load.pos_estimate_);
+    axis.controller_.vel_estimate_src_.connect_to(&load.vel_estimate_);
+    axis.controller_.config_.load_encoder_axis = 0; // pending configuration change
+    check(float2D{4, -5});
+    for (int i = 0; i < 320; ++i) { // 40 ms without a new estimate at 8 kHz
+        load.pos_estimate_.reset();
+        load.vel_estimate_.reset();
+    }
+    check(std::nullopt);
+    axis.current_state_ = Axis::AXIS_STATE_HOMING;
+    load.pos_estimate_ = 6;
+    check(std::nullopt); // no velocity for this iteration
+    load.vel_estimate_ = 0;
+    check(float2D{6, 0}); // a measured zero is still valid
+    load.pos_estimate_ = NAN;
+    check(std::nullopt);
+    load.pos_estimate_ = 7;
+    load.vel_estimate_ = INFINITY;
+    check(std::nullopt);
+
+    axis.motor_.is_armed_ = false;
+    axis.current_state_ = Axis::AXIS_STATE_IDLE;
+    check(float2D{2, 3});
+    axis.controller_.config_.load_encoder_axis = 255;
+    check(std::nullopt);
+    axis.config_.enable_sensorless_mode = true;
+    axis.sensorless_estimator_.vel_estimate_ = 8;
+    check(float2D{0, 8});
+    axis.current_state_ = Axis::AXIS_STATE_CLOSED_LOOP_CONTROL;
+    axis.motor_.is_armed_ = true;
+    axis.controller_.pos_estimate_linear_src_.disconnect();
+    axis.controller_.vel_estimate_src_.connect_to(&axis.sensorless_estimator_.vel_estimate_);
+    check(float2D{0, 8});
+    axis.sensorless_estimator_.vel_estimate_.reset();
+    check(std::nullopt);
+}
+
+int main() {
+    test_estimates();
+}

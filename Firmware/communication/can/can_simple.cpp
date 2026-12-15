@@ -306,14 +306,42 @@ void CANSimple::set_axis_startup_config_callback(Axis& axis, const can_Message_t
 }
 
 bool CANSimple::get_encoder_estimates_callback(const Axis& axis) {
+    std::optional<float> position, velocity;
+    // The control-loop IRQ resets and updates both ports. Take one snapshot
+    // between iterations, then release the interrupt mask before sending.
+    CRITICAL_SECTION() {
+        const auto load = axis.controller_.config_.load_encoder_axis;
+        if (axis.motor_.is_armed_ && (axis.current_state_ == Axis::AXIS_STATE_CLOSED_LOOP_CONTROL ||
+                                      axis.current_state_ == Axis::AXIS_STATE_HOMING)) {
+            // A new load_encoder_axis setting only takes effect at the next hookup.
+            position = axis.controller_.pos_estimate_linear_src_.present();
+            velocity = axis.controller_.vel_estimate_src_.present();
+        } else if (axis.config_.enable_sensorless_mode) {
+            velocity = axis.sensorless_estimator_.vel_estimate_.present();
+        } else if (load < odrv.encoder_axis_count_) {
+            // In Idle the controller ports may still be unconnected.
+            auto& encoder = axes[load].encoder_;
+            position = encoder.pos_estimate_.present();
+            velocity = encoder.vel_estimate_.present();
+        }
+        if (!position && axis.config_.enable_sensorless_mode) {
+            position = 0.0f; // Sensorless control has no linear position.
+        }
+    }
+    if (!position || !velocity || !std::isfinite(*position) || !std::isfinite(*velocity)) {
+        // Consume this periodic slot without retrying an unavailable sample.
+        // An explicit query gets no response either.
+        return true;
+    }
+
     can_Message_t txmsg;
     txmsg.id = axis.config_.can.node_id << NUM_CMD_ID_BITS;
     txmsg.id += MSG_GET_ENCODER_ESTIMATES;  // heartbeat ID
     txmsg.isExt = axis.config_.can.is_extended;
     txmsg.len = 8;
 
-    can_setSignal<float>(txmsg, axis.controller_.pos_estimate_linear_src_.any().value_or(0.0f), 0, 32, true);
-    can_setSignal<float>(txmsg, axis.controller_.vel_estimate_src_.any().value_or(0.0f), 32, 32, true);
+    can_setSignal<float>(txmsg, *position, 0, 32, true);
+    can_setSignal<float>(txmsg, *velocity, 32, 32, true);
 
     return canbus_->send_message(txmsg);
 }

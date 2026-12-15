@@ -26,11 +26,20 @@ CANSimple requests and cyclic messages. When upgrading from MINI 0.5.6 or the
 the axis0 node. The former axis1 node is silent even when a restored
 configuration assigns it a node ID and cyclic message rates.
 
-With :code:`axis0.controller.config.load_encoder_axis = 1`, axis0's
-:code:`Get Encoder Estimates` reports the selected load encoder feedback in
-closed loop. :code:`Get Encoder Count` still reports the raw axis0 encoder
-counts. Raw data from the second encoder are available over Fibre at
-:code:`axis1.encoder`.
+:code:`Get Encoder Estimates` (0x009) uses the selected load encoder even in
+Idle, before the first closed loop. For example, setting
+:code:`axis0.controller.config.load_encoder_axis = 1` and saving enables
+the second encoder at boot. During closed-loop control and homing, feedback
+follows the controller's active connection. In sensorless mode the position
+field is zero and velocity comes from the sensorless estimator.
+:code:`Get Encoder Count` still reports the raw axis0 counts. The second
+encoder is available over Fibre at :code:`axis1.encoder`.
+
+If the selected encoder is unavailable or the last control iteration did
+not produce both finite estimates, the MINI skips that cyclic 0x009 frame
+and leaves queries unanswered. Reporting resumes with the next valid pair.
+Masters should time out missing feedback. A measured zero is sent normally.
+The estimator can still produce an estimate across a missed SPI sample.
 
 The node ID can be from 0 to 63 (0x3F) inclusive, or, if extended CAN IDs are used, from 0 to 16777215 (0xFFFFFF). 
 If you want to connect more than one ODrive on a CAN bus, you must set different node IDs for the second ODrive or they will conflict and crash the bus.

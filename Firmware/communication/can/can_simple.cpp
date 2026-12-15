@@ -310,22 +310,30 @@ bool CANSimple::get_encoder_estimates_callback(const Axis& axis) {
     // The control-loop IRQ resets and updates both ports. Take one snapshot
     // between iterations, then release the interrupt mask before sending.
     CRITICAL_SECTION() {
-        const auto load = axis.controller_.config_.load_encoder_axis;
+        size_t load = axis.controller_.config_.load_encoder_axis;
+        bool sensorless = axis.config_.enable_sensorless_mode;
         if (axis.motor_.is_armed_ && (axis.current_state_ == Axis::AXIS_STATE_CLOSED_LOOP_CONTROL ||
                                       axis.current_state_ == Axis::AXIS_STATE_HOMING)) {
-            // A new load_encoder_axis setting only takes effect at the next hookup.
-            position = axis.controller_.pos_estimate_linear_src_.present();
-            velocity = axis.controller_.vel_estimate_src_.present();
-        } else if (axis.config_.enable_sensorless_mode) {
+            // Configuration changes only take effect at the next hookup.
+            const auto& source = axis.controller_.vel_estimate_src_;
+            sensorless = source.connected_to(axis.sensorless_estimator_.vel_estimate_);
+            for (load = 0; !sensorless && load < odrv.encoder_axis_count_; ++load) {
+                auto& encoder = axes[load].encoder_;
+                if (source.connected_to(encoder.vel_estimate_) &&
+                    axis.controller_.pos_estimate_linear_src_.connected_to(encoder.pos_estimate_)) {
+                    break;
+                }
+            }
+        }
+        if (sensorless) {
+            position = 0.0f; // Sensorless control has no linear position.
             velocity = axis.sensorless_estimator_.vel_estimate_.present();
         } else if (load < odrv.encoder_axis_count_) {
-            // In Idle the controller ports may still be unconnected.
             auto& encoder = axes[load].encoder_;
-            position = encoder.pos_estimate_.present();
-            velocity = encoder.vel_estimate_.present();
-        }
-        if (!position && axis.config_.enable_sensorless_mode) {
-            position = 0.0f; // Sensorless control has no linear position.
+            if (!encoder.spi_sample_missing_) {
+                position = encoder.pos_estimate_.present();
+                velocity = encoder.vel_estimate_.present();
+            }
         }
     }
     if (!position || !velocity || !std::isfinite(*position) || !std::isfinite(*velocity)) {

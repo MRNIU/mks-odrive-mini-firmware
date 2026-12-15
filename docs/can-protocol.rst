@@ -39,7 +39,12 @@ If the selected encoder is unavailable or the last control iteration did
 not produce both finite estimates, the MINI skips that cyclic 0x009 frame
 and leaves queries unanswered. Reporting resumes with the next valid pair.
 Masters should time out missing feedback. A measured zero is sent normally.
-The estimator can still produce an estimate across a missed SPI sample.
+For absolute SPI encoders, the last control iteration must also have consumed
+a new angle. Before the first angle or on a missed sample, the PLL can still
+compute a finite estimate from a held angle. The MINI does not publish that
+estimate on CAN, even for a single missed sample. A later SPI completion
+only qualifies the estimate once the control loop has used it. This does
+not change the SPI communication fault threshold.
 
 The node ID can be from 0 to 63 (0x3F) inclusive, or, if extended CAN IDs are used, from 0 to 16777215 (0xFFFFFF). 
 If you want to connect more than one ODrive on a CAN bus, you must set different node IDs for the second ODrive or they will conflict and crash the bus.

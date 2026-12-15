@@ -52,6 +52,13 @@ static void test_estimates() {
 
     auto& encoder = axis.encoder_;
     check(std::nullopt); // no estimate yet
+    // The PLL can publish finite values before the first SPI angle arrives.
+    encoder.spi_sample_missing_ = true;
+    encoder.pos_estimate_ = 0;
+    encoder.vel_estimate_ = 0;
+    check(std::nullopt);
+    encoder.spi_sample_missing_ = false;
+    check(float2D{0, 0}); // an actual angle of zero is valid
     encoder.pos_estimate_ = 2;
     encoder.vel_estimate_ = 3;
     check(float2D{2, 3}); // Idle before the first closed loop
@@ -63,12 +70,27 @@ static void test_estimates() {
     check(std::nullopt); // axis1 sampling disabled
     odrv.encoder_axis_count_ = 2;
     check(float2D{4, -5});
+    load.spi_sample_missing_ = true;
+    load.vel_estimate_ = 0; // a fresh PLL output based on a held angle
+    check(std::nullopt);
+    load.spi_sample_missing_ = false;
+    load.vel_estimate_ = -5;
+    encoder.spi_sample_missing_ = true;
+    check(float2D{4, -5}); // a miss on the unselected motor encoder is unrelated
 
     axis.current_state_ = Axis::AXIS_STATE_CLOSED_LOOP_CONTROL;
     axis.motor_.is_armed_ = true;
     axis.controller_.pos_estimate_linear_src_.connect_to(&load.pos_estimate_);
     axis.controller_.vel_estimate_src_.connect_to(&load.vel_estimate_);
     axis.controller_.config_.load_encoder_axis = 0; // pending configuration change
+    check(float2D{4, -5});
+    axis.controller_.pos_estimate_linear_src_.connect_to(&encoder.pos_estimate_);
+    check(std::nullopt); // never mix two different encoders
+    axis.controller_.pos_estimate_linear_src_.connect_to(&load.pos_estimate_);
+    encoder.spi_sample_missing_ = false;
+    load.spi_sample_missing_ = true;
+    check(std::nullopt); // still wired to the missing load encoder
+    load.spi_sample_missing_ = false;
     check(float2D{4, -5});
     for (int i = 0; i < 320; ++i) { // 40 ms without a new estimate at 8 kHz
         load.pos_estimate_.reset();
@@ -80,6 +102,9 @@ static void test_estimates() {
     check(std::nullopt); // no velocity for this iteration
     load.vel_estimate_ = 0;
     check(float2D{6, 0}); // a measured zero is still valid
+    load.spi_sample_missing_ = true;
+    check(std::nullopt);
+    load.spi_sample_missing_ = false;
     load.pos_estimate_ = NAN;
     check(std::nullopt);
     load.pos_estimate_ = 7;
@@ -92,12 +117,15 @@ static void test_estimates() {
     axis.controller_.config_.load_encoder_axis = 255;
     check(std::nullopt);
     axis.config_.enable_sensorless_mode = true;
+    encoder.spi_sample_missing_ = true;
+    load.spi_sample_missing_ = true;
     axis.sensorless_estimator_.vel_estimate_ = 8;
     check(float2D{0, 8});
     axis.current_state_ = Axis::AXIS_STATE_CLOSED_LOOP_CONTROL;
     axis.motor_.is_armed_ = true;
     axis.controller_.pos_estimate_linear_src_.disconnect();
     axis.controller_.vel_estimate_src_.connect_to(&axis.sensorless_estimator_.vel_estimate_);
+    axis.config_.enable_sensorless_mode = false; // still connected until the next hookup
     check(float2D{0, 8});
     axis.sensorless_estimator_.vel_estimate_.reset();
     check(std::nullopt);

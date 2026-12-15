@@ -134,6 +134,11 @@ public:
         content_ = (OutputPort<T>*)nullptr;
     }
 
+    bool connected_to(const OutputPort<T>& source) const {
+        auto port = std::get_if<OutputPort<T>*>(&content_);
+        return port && *port == &source;
+    }
+
     std::optional<T> present() {
         if (content_.index() == 2) {
             OutputPort<T>* ptr = std::get<2>(content_);

@@ -780,6 +780,8 @@ bool Encoder::update() {
                 updated = abs_spi_pos_updated_;
                 abs_spi_pos_updated_ = false;
             }
+            // The PLL still runs on a held angle until the communication fault trips.
+            spi_sample_missing_ = !updated;
             if (!updated) {
                 // Low pass filter the error
                 spi_error_rate_ += current_meas_period * (1.0f - spi_error_rate_);

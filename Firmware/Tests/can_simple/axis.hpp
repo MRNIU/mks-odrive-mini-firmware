@@ -49,6 +49,7 @@ struct Axis {
     } can_;
     struct {
         OutputPort<float> pos_estimate_{0}, vel_estimate_{0};
+        bool spi_sample_missing_ = false;
         uint32_t error_, first_valid_sample_ms_;
         int32_t shadow_count_, count_in_cpr_;
         void set_linear_count(int32_t) {}

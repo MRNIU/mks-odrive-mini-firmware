@@ -9,6 +9,25 @@ Automated Testing
 This section describes how to use the automated testing facilities.
 You don't have to do this as an end user.
 
+Host tests without a board
+********************************************************************************
+
+Set :code:`CONFIG_DOCTEST=true` in :code:`Firmware/tup.config` and run
+:code:`make -C Firmware` from the repository root with the firmware build
+dependencies and a C++17 host compiler installed. Tup runs the doctest suite
+and separate CANSimple and SPI arbiter executables. Each executable uses
+its own fake hardware headers.
+
+The Makefile checks the shipped CANSimple database before regenerating it
+when tests are enabled. To run just this check, install :code:`cantools`
+at the version in :code:`tools/requirements.txt` and run
+:code:`make -C Firmware test-dbc`. This does not require the ARM compiler,
+Tup or a USB backend. If using :code:`tup generate` directly, run this
+target separately because the DBC is outside Tup's firmware directory.
+
+Hardware tests
+********************************************************************************
+
 The testing facility consists of the following components:
 
  * **Test rig:** In the simplest case this can be a single ODrive optionally with a single motor and encoder pair. Can also be multiple ODrives with multiple axes, some of which may be mechanically coupled.

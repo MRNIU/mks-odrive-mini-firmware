@@ -1,3 +1,6 @@
 --index-url https://pypi.python.org/simple/
 
 -e .
+
+# Development only: generate and test the shipped CANSimple database.
+cantools==38.0.2

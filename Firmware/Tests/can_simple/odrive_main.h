@@ -1,6 +1,10 @@
 #pragma once
 
 #include "axis.hpp"
+// Keep assertions (including calls under test) live in both translation units.
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <cassert>
 
 inline struct ODrive {

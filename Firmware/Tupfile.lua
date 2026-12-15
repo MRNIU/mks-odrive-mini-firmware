@@ -461,4 +461,18 @@ if tup.getconfig('DOCTEST') == 'true' then
     tup.foreach_rule('Tests/*.cpp', 'g++ -O3 -std=c++17 '..TEST_INCLUDES..' -c %f -o %o', 'Tests/bin/%B.o')
     tup.frule{inputs='Tests/bin/*.o', command='g++ %f -o %o', outputs='Tests/test_runner.exe'}
     tup.frule{inputs='Tests/test_runner.exe', command='%f'}
+
+    -- Each fixture has its own main and must find its fake headers first.
+    tup.frule{
+        inputs={'Tests/can_simple/test.cpp', 'communication/can/can_simple.cpp'},
+        command='g++ -O2 -std=c++17 -UNDEBUG -ITests/can_simple -IMotorControl -Icommunication/can %f -o %o',
+        outputs='Tests/bin/can_simple.exe'
+    }
+    tup.frule{inputs='Tests/bin/can_simple.exe', command='%f'}
+    tup.frule{
+        inputs={'Tests/spi_arbiter/test.cpp'},
+        command='g++ -O2 -std=c++17 -UNDEBUG -ITests/spi_arbiter %f -o %o',
+        outputs='Tests/bin/spi_arbiter.exe'
+    }
+    tup.frule{inputs='Tests/bin/spi_arbiter.exe', command='%f'}
 end

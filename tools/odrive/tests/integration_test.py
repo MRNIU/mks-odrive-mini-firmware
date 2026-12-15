@@ -18,7 +18,7 @@ from test_runner import *
 command_set = {
     'heartbeat': (0x001, [('error', 'I', 1), ('current_state', 'I', 1)]), # tested
     'estop': (0x002, []), # tested
-    'get_motor_error': (0x003, [('motor_error', 'I', 1)]), # untested
+    'get_motor_error': (0x003, [('motor_error', 'Q', 1)]),
     'get_encoder_error': (0x004, [('encoder_error', 'I', 1)]), # untested
     'get_sensorless_error': (0x005, [('sensorless_error', 'I', 1)]), # untested
     'set_node_id': (0x006, [('node_id', 'I', 1)]), # tested

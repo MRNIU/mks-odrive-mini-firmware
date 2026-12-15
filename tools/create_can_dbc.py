@@ -45,7 +45,7 @@ for axisID in range(0, 8):
     estopMsg = can.Message(0x002, "Estop", 0, [], senders=['Master'])
 
     # 0x003 - Motor Error
-    motorError = can.Signal("Motor_Error", 0, 32, receivers=['Master'], choices=enum_choices('MotorError'))
+    motorError = can.Signal("Motor_Error", 0, 64, receivers=['Master'], choices=enum_choices('MotorError'))
     motorErrorMsg = can.Message(0x003, "Get_Motor_Error", 8, [motorError], senders=[newNode.name])
 
     # 0x004 - Encoder Error

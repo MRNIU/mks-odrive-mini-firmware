@@ -17,7 +17,7 @@ from test_runner import *
 command_set = {
     'heartbeat': (0x001, [('error', 'I', 1), ('current_state', 'B', 1), ('reserved', 'H', 1), ('controller_state', 'B', 1)]), # tested
     'estop': (0x002, []), # tested
-    'get_motor_error': (0x003, [('motor_error', 'I', 1)]), # untested
+    'get_motor_error': (0x003, [('motor_error', 'Q', 1)]),
     'get_encoder_error': (0x004, [('encoder_error', 'I', 1)]), # untested
     'get_sensorless_error': (0x005, [('sensorless_error', 'I', 1)]), # untested
     'set_node_id': (0x006, [('node_id', 'I', 1)]), # tested
@@ -198,6 +198,7 @@ class TestSimpleCAN():
         extended_id = not extended_id
         fence()
         test_assert_eq(axis.error, AXIS_ERROR_NONE)
+        test_assert_eq(my_req('get_motor_error')['motor_error'], axis.motor.error)
 
         axis.encoder.set_linear_count(123)
         flush_rx() # drop previous encoder estimates that were sent by the ODrive at a constant rate

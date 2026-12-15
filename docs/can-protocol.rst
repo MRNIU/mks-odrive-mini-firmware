@@ -89,6 +89,13 @@ Messages
 
 All multibyte values are little endian (aka Intel format, aka least significant byte first).
 
+:code:`Set Limits` (0x00F) requires an eight-byte data frame containing two
+finite, non-negative float32 values, velocity in turn/s followed by current
+in A. Both limits are applied together. Remote frames, legacy four-byte
+velocity commands, other lengths and invalid values leave both limits
+unchanged. To disable velocity limiting with infinity, use the Fibre
+configuration interface.
+
 .. note::
 
     * These messages are call & response. The Master node sends a message with the RTR bit set, and the axis responds with the same ID and specified payload.  

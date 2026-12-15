@@ -30,7 +30,7 @@ command_set = {
     'set_input_pos': (0x00c, [('input_pos', 'f', 1), ('vel_ff', 'h', 0.001), ('torque_ff', 'h', 0.001)]), # tested
     'set_input_vel': (0x00d, [('input_vel', 'f', 1), ('torque_ff', 'f', 1)]), # tested
     'set_input_torque': (0x00e, [('input_torque', 'f', 1)]), # tested
-    'set_velocity_limit': (0x00f, [('velocity_limit', 'f', 1)]), # tested
+    'set_limits': (0x00f, [('velocity_limit', 'f', 1), ('current_limit', 'f', 1)]),
     'start_anticogging': (0x010, []), # untested
     'set_traj_vel_limit': (0x011, [('traj_vel_limit', 'f', 1)]), # tested
     'set_traj_accel_limits': (0x012, [('traj_accel_limit', 'f', 1), ('traj_decel_limit', 'f', 1)]), # tested

@@ -29,7 +29,7 @@ command_set = {
     'set_input_pos': (0x00c, [('input_pos', 'f', 1), ('vel_ff', 'h', 0.001), ('torque_ff', 'h', 0.001)]), # tested
     'set_input_vel': (0x00d, [('input_vel', 'f', 1), ('torque_ff', 'f', 1)]), # tested
     'set_input_torque': (0x00e, [('input_torque', 'f', 1)]), # tested
-    'set_velocity_limit': (0x00f, [('velocity_limit', 'f', 1)]), # tested
+    'set_limits': (0x00f, [('velocity_limit', 'f', 1), ('current_limit', 'f', 1)]),
     'start_anticogging': (0x010, []), # untested
     'set_traj_vel_limit': (0x011, [('traj_vel_limit', 'f', 1)]), # tested
     'set_traj_accel_limits': (0x012, [('traj_accel_limit', 'f', 1), ('traj_decel_limit', 'f', 1)]), # tested
@@ -253,9 +253,31 @@ class TestSimpleCAN():
         fence()
         test_assert_eq(axis.controller.input_torque, 0.1, range=0.01)
 
-        my_cmd('set_velocity_limit', velocity_limit=2.345678)
-        fence()
-        test_assert_eq(axis.controller.config.vel_limit, 2.345678, range=0.001)
+        def send_raw(name, data=b'', remote=False):
+            arb_id = (node_id << 5) | command_set[name][0]
+            canbus.handle.send(can.Message(arbitration_id=arb_id, is_extended_id=extended_id,
+                                           is_remote_frame=remote, dlc=8 if remote else len(data), data=data))
+
+        def check_limits():
+            fence()
+            test_assert_eq(axis.controller.config.vel_limit, 2.5)
+            test_assert_eq(axis.motor.config.current_lim, 1.5)
+
+        test_assert_eq(axis.current_state, AXIS_STATE_IDLE)
+        previous = axis.controller.config.vel_limit, axis.motor.config.current_lim
+        try:
+            my_cmd('set_limits', velocity_limit=2.5, current_limit=1.5)
+            check_limits()
+            send_raw('set_limits', struct.pack('<f', 1.0))
+            check_limits()
+            send_raw('set_limits', remote=True)
+            check_limits()
+            for invalid in (math.nan, math.inf, -math.inf, -1.0):
+                for pair in ((invalid, 1.0), (1.0, invalid)):
+                    send_raw('set_limits', struct.pack('<ff', *pair))
+                    check_limits()
+        finally:
+            axis.controller.config.vel_limit, axis.motor.config.current_lim = previous
 
         my_cmd('set_traj_vel_limit', traj_vel_limit=123.456)
         fence()
@@ -281,11 +303,6 @@ class TestSimpleCAN():
             lambda: my_cmd('set_input_torque', input_torque=0),
         ])
         test_watchdog(axis, lambda: next(feeds)(), logger)
-
-        def send_raw(name, data=b'', remote=False):
-            arb_id = (node_id << 5) | command_set[name][0]
-            canbus.handle.send(can.Message(arbitration_id=arb_id, is_extended_id=extended_id,
-                                           is_remote_frame=remote, dlc=8 if remote else len(data), data=data))
 
         # Some clients pad the four-byte torque payload to eight bytes.
         test_assert_eq(axis.current_state, AXIS_STATE_IDLE)

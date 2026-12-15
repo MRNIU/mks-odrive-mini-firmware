@@ -103,6 +103,50 @@ static void test_estimates() {
     check(std::nullopt);
 }
 
+static void test_limits() {
+    Bus bus;
+    CANSimple server(&bus);
+    auto& axis = axes[0];
+    assert(server.init());
+    auto& velocity = axis.controller_.config_.vel_limit;
+    auto& current = axis.motor_.config_.current_lim;
+    velocity = 1;
+    current = 64;
+    auto send = [&](float v, float a, uint8_t len = 8, bool rtr = false) {
+        can_Message_t msg;
+        msg.id = 0x02f;
+        msg.len = len;
+        msg.rtr = rtr;
+        std::memcpy(msg.buf, &v, 4);
+        std::memcpy(msg.buf + 4, &a, 4);
+        bus.receive(bus.context, msg);
+        assert(!axis.watchdog_feeds && !axis.can_.has_control);
+    };
+
+    send(2.5f, 12);
+    assert(velocity == 2.5f && current == 12);
+    auto unchanged = [&]() { assert(velocity == 2.5f && current == 12); };
+    send(1, 0, 4); // legacy velocity-only payload, zero-filled receive buffer
+    unchanged();
+    for (uint8_t len = 0; len <= 9; ++len) {
+        if (len != 8) {
+            send(3, 4, len);
+            unchanged();
+        }
+    }
+    send(3, 4, 8, true);
+    unchanged();
+    for (float bad : {NAN, INFINITY, -INFINITY, -1.0f}) {
+        send(bad, 4);
+        unchanged();
+        send(3, bad);
+        unchanged();
+    }
+    send(0, 0);
+    assert(velocity == 0 && current == 0);
+}
+
 int main() {
     test_estimates();
+    test_limits();
 }

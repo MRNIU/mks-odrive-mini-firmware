@@ -1,4 +1,27 @@
 
+## [MKS MINI] - Unreleased
+
+* Blocking SPI transfers now share one timeout across bus acquisition,
+  configuration and polling. A timeout leaves other clients' DMA transfers
+  alone. See [#4](https://github.com/ssXue/mks-odrive-mini-firmware/issues/4).
+* `Get Encoder Estimates` (0x009) reports the selected load encoder in Idle,
+  before the first closed loop. The MINI skips the cyclic frame and leaves
+  queries unanswered whenever the selected encoder did not produce a fresh
+  pair of finite estimates in the last control iteration, including an
+  iteration in which an absolute SPI encoder delivered no new angle. At
+  startup and after an SPI communication fault, allow for PLL settling
+  (20 ms of fresh angles at the default bandwidth). Masters should time out
+  missing feedback. See the [CAN protocol](docs/can-protocol.rst).
+* `Set Limits` (0x00F) accepts only an eight-byte data frame carrying two
+  finite, non-negative floats and applies both limits together. Remote frames,
+  legacy four-byte velocity commands and invalid values leave both limits
+  unchanged.
+* The shipped CANSimple DBC declares `Motor_Error` as a 64-bit signal so that
+  flags above bit 31, such as `UNBALANCED_PHASES`, decode correctly. Update
+  the DBC on hosts that use it.
+
+These CAN changes have not been verified by capturing frames on a physical bus.
+
 ## [MKS MINI 0.5.7] - 2026-12-02
 
 * Validate AMS SPI angle replies before using them for position or pre-calibrated readiness. Skip pipeline and error-register replies, count transfer, parity and sensor-flag errors, and use the existing communication fault threshold on sustained loss.

@@ -37,14 +37,27 @@ encoder is available over Fibre at :code:`axis1.encoder`.
 
 If the selected encoder is unavailable or the last control iteration did
 not produce both finite estimates, the MINI skips that cyclic 0x009 frame
-and leaves queries unanswered. Reporting resumes with the next valid pair.
+and leaves queries unanswered.
 Masters should time out missing feedback. A measured zero is sent normally.
 For absolute SPI encoders, the last control iteration must also have consumed
 a new angle. Before the first angle or on a missed sample, the PLL can still
 compute a finite estimate from a held angle. The MINI does not publish that
 estimate on CAN, even for a single missed sample. A later SPI completion
-only qualifies the estimate once the control loop has used it. This does
-not change the SPI communication fault threshold.
+only qualifies the estimate once the control loop has used it.
+
+At startup and after :code:`ABS_SPI_COM_FAIL`, a change in absolute angle
+can briefly look like motion while the encoder PLL settles. The MINI withholds
+both cyclic and requested 0x009 frames for 20 PLL time constants of fresh
+samples. At a constant :code:`encoder.config.bandwidth` this takes about
+:code:`20 / bandwidth` seconds. At 8 kHz and the default 1000 rad/s, the
+160th fresh angle qualifies the first estimate. At 500 rad/s it takes 320.
+Allow for this delay and the cyclic message period when waiting for the first
+frame. The window cannot advance with a non-positive or non-finite bandwidth
+or with a gain that fails the PLL stability check.
+
+An isolated miss does not restart the window. Once it has elapsed, reporting
+resumes on the next fresh, finite pair. This affects CAN reporting only.
+The control loop still uses the original PLL estimates and SPI fault threshold.
 
 The node ID can be from 0 to 63 (0x3F) inclusive, or, if extended CAN IDs are used, from 0 to 16777215 (0xFFFFFF). 
 If you want to connect more than one ODrive on a CAN bus, you must set different node IDs for the second ODrive or they will conflict and crash the bus.
@@ -98,8 +111,10 @@ All multibyte values are little endian (aka Intel format, aka least significant 
 finite, non-negative float32 values, velocity in turn/s followed by current
 in A. Both limits are applied together. Remote frames, legacy four-byte
 velocity commands, other lengths and invalid values leave both limits
-unchanged. To disable velocity limiting with infinity, use the Fibre
-configuration interface.
+unchanged. To disable velocity setpoint clamping, set
+:code:`axis0.controller.config.enable_vel_limit = False` through the Fibre
+configuration interface. This leaves the overspeed check and the separate
+torque-mode velocity limit unchanged.
 
 .. note::
 

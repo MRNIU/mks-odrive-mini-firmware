@@ -9,6 +9,7 @@ class Encoder;
 #include <autogen/interfaces.hpp>
 #include "component.hpp"
 #include "ams_spi.hpp"
+#include "spi_estimate.hpp"
 
 
 class Encoder : public ODriveIntf::EncoderIntf {
@@ -149,8 +150,7 @@ public:
     void abs_spi_cb(bool success);
     void abs_spi_cs_pin_init();
     bool abs_spi_pos_updated_ = false;
-    // Describes the angle consumed by update(), independent of the next SPI IRQ.
-    bool spi_sample_missing_ = false;
+    SpiEstimateWindow spi_estimate_;
     AmsSpiEncoder ams_spi_;
     Mode mode_ = MODE_INCREMENTAL;
     Stm32Gpio abs_spi_cs_gpio_;

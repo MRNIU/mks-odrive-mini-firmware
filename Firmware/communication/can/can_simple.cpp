@@ -330,7 +330,7 @@ bool CANSimple::get_encoder_estimates_callback(const Axis& axis) {
             velocity = axis.sensorless_estimator_.vel_estimate_.present();
         } else if (load < odrv.encoder_axis_count_) {
             auto& encoder = axes[load].encoder_;
-            if (!encoder.spi_sample_missing_) {
+            if (encoder.spi_estimate_.available()) {
                 position = encoder.pos_estimate_.present();
                 velocity = encoder.vel_estimate_.present();
             }

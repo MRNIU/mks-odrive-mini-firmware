@@ -3,6 +3,7 @@
 // Host stand-in for the hardware-facing parts used by can_simple.cpp.
 // Keep the real ports, including their reset/present semantics.
 #include "component.hpp"
+#include "spi_estimate.hpp"
 #include <array>
 #include <utility>
 
@@ -49,7 +50,7 @@ struct Axis {
     } can_;
     struct {
         OutputPort<float> pos_estimate_{0}, vel_estimate_{0};
-        bool spi_sample_missing_ = false;
+        SpiEstimateWindow spi_estimate_;
         uint32_t error_, first_valid_sample_ms_;
         int32_t shadow_count_, count_in_cpr_;
         void set_linear_count(int32_t) {}

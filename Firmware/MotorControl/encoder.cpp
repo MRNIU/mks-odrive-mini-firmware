@@ -67,6 +67,7 @@ void Encoder::setup() {
 
     if(mode_ & MODE_FLAG_ABS){
         abs_spi_cs_pin_init();
+        spi_estimate_.reset();
 
         if (axis_->controller_.config_.anticogging.pre_calibrated) {
             axis_->controller_.anticogging_valid_ = true;
@@ -781,11 +782,11 @@ bool Encoder::update() {
                 abs_spi_pos_updated_ = false;
             }
             // The PLL still runs on a held angle until the communication fault trips.
-            spi_sample_missing_ = !updated;
             if (!updated) {
                 // Low pass filter the error
                 spi_error_rate_ += current_meas_period * (1.0f - spi_error_rate_);
                 if (spi_error_rate_ > 0.05f) {
+                    spi_estimate_.reset();
                     set_error(ERROR_ABS_SPI_COM_FAIL);
                     return false;
                 }
@@ -796,6 +797,7 @@ bool Encoder::update() {
                     is_ready_ = true;
                 }
             }
+            spi_estimate_.update(updated, 0.5f * pll_kp_, current_meas_period);
 
             delta_enc = pos_abs_latched - count_in_cpr_;
             delta_enc = mod(delta_enc, config_.cpr);

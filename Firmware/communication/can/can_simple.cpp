@@ -415,8 +415,19 @@ void CANSimple::set_controller_modes_callback(Axis& axis, const can_Message_t& m
 }
 
 void CANSimple::set_limits_callback(Axis& axis, const can_Message_t& msg) {
-    axis.controller_.config_.vel_limit = can_getSignal<float>(msg, 0, 32, true);
-    axis.motor_.config_.current_lim = can_getSignal<float>(msg, 32, 32, true);
+    if (!can_has_finite_setpoint(msg, 8, 2)) {
+        return;
+    }
+    const float velocity = can_getSignal<float>(msg, 0, 32, true);
+    const float current = can_getSignal<float>(msg, 32, 32, true);
+    if (velocity < 0.0f || current < 0.0f) {
+        return;
+    }
+    // A control iteration must see either the old pair or the new pair.
+    CRITICAL_SECTION() {
+        axis.controller_.config_.vel_limit = velocity;
+        axis.motor_.config_.current_lim = current;
+    }
 }
 
 void CANSimple::start_anticogging_callback(const Axis& axis, const can_Message_t& msg) {

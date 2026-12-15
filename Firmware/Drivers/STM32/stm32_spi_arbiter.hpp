@@ -61,8 +61,9 @@ public:
     /**
      * @brief Executes a blocking transfer.
      * 
-     * If the SPI is busy this function waits until it becomes available or
-     * the specified timeout passes, whichever comes first.
+     * Call from a CMSIS thread with the HAL tick running. Wait for queued
+     * DMA transfers to finish, then poll the peripheral with the time left.
+     * A timeout never cancels another client's DMA transfer.
      * 
      * Returns true on successful transfer or false otherwise.
      * 
@@ -73,8 +74,12 @@ public:
      * @param ncs_gpio: The active low GPIO to actuate during this transfer.
      * @param tx_buf: Buffer for the outgoing data to be sent. Can be null unless
      *        rx_buf is null too. 
-     * @param rx_buf: Buffer for the incoming data to be sent. Can be null unless
+     * @param rx_buf: Buffer for the incoming data. Can be null unless
      *        tx_buf is null too.
+     * @param length: Number of SPI data units, from 1 to UINT16_MAX.
+     * @param timeout_ms: Shared budget for bus acquisition, setup and I/O.
+     *        Zero returns false without starting I/O. HAL_MAX_DELAY waits
+     *        indefinitely. Scheduling and cleanup may delay the return.
      */
     bool transfer(SPI_InitTypeDef config, Stm32Gpio ncs_gpio, const uint8_t* tx_buf, uint8_t* rx_buf, size_t length, uint32_t timeout_ms);
 
@@ -86,6 +91,7 @@ public:
     void handle_dma_irq(DMA_HandleTypeDef* stream);
 
 private:
+    bool configure(const SPI_InitTypeDef& config);
     bool start(SpiTask& task);
     void service();
     enum class Result { pending, succeeded, rejected, dma_error };

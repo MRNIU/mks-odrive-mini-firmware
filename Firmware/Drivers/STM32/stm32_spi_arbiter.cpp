@@ -26,21 +26,28 @@ void Stm32SpiArbiter::release_task(SpiTask* task) {
     __atomic_store_n(&task->is_in_use, false, __ATOMIC_RELEASE);
 }
 
-bool Stm32SpiArbiter::start(SpiTask& task) {
+bool Stm32SpiArbiter::configure(const SPI_InitTypeDef& config) {
     if (hspi_->hdmatx->State != HAL_DMA_STATE_READY || hspi_->hdmarx->State != HAL_DMA_STATE_READY) {
         return false;
     }
-    if (reinitialize_ || !equals(task.config, hspi_->Init)) {
+    if (reinitialize_ || !equals(config, hspi_->Init)) {
         reinitialize_ = true;
         if (HAL_SPI_DeInit(hspi_) != HAL_OK) {
             return false;
         }
-        hspi_->Init = task.config;
+        hspi_->Init = config;
         if (HAL_SPI_Init(hspi_) != HAL_OK) {
             return false;
         }
         __HAL_SPI_ENABLE(hspi_);
         reinitialize_ = false;
+    }
+    return true;
+}
+
+bool Stm32SpiArbiter::start(SpiTask& task) {
+    if (!configure(task.config)) {
+        return false;
     }
     task.ncs_gpio.write(false);
     
@@ -70,29 +77,65 @@ void Stm32SpiArbiter::transfer_async(SpiTask* task) {
     service();
 }
 
-// TODO: this currently only works when called in a CMSIS thread.
-bool Stm32SpiArbiter::transfer(SPI_InitTypeDef config, Stm32Gpio ncs_gpio, const uint8_t* tx_buf, uint8_t* rx_buf, size_t length, uint32_t /*timeout_ms*/) {
-    volatile uint8_t result = 0xff;
-
-    SpiTask task = {
-        .config = config,
-        .ncs_gpio = ncs_gpio,
-        .tx_buf = tx_buf,
-        .rx_buf = rx_buf,
-        .length = length,
-        .on_complete = [](void* ctx, bool success) { *(volatile uint8_t*)ctx = success ? 1 : 0; },
-        .on_complete_ctx = (void*)&result,
-        .is_in_use = false,
-        .next = nullptr
-    };
-
-    transfer_async(&task);
-
-    while (result == 0xff) {
-        osDelay(1); // TODO: honor timeout
+bool Stm32SpiArbiter::transfer(SPI_InitTypeDef config, Stm32Gpio ncs_gpio, const uint8_t* tx_buf, uint8_t* rx_buf, size_t length, uint32_t timeout_ms) {
+    if (length == 0 || length > UINT16_MAX || (!tx_buf && !rx_buf)) {
+        return false;
     }
 
-    return result;
+    const uint32_t start_ms = HAL_GetTick();
+    auto remaining = [&]() -> uint32_t {
+        if (timeout_ms == HAL_MAX_DELAY) {
+            return HAL_MAX_DELAY;
+        }
+        const uint32_t elapsed = HAL_GetTick() - start_ms;
+        return elapsed < timeout_ms ? timeout_ms - elapsed : 0;
+    };
+
+    // Never lend a thread's stack or buffers to DMA. Reserve service only
+    // while idle. An ISR can still enqueue work while we poll with IRQs on.
+    bool reserved = false;
+    while (!reserved) {
+        if (!remaining()) {
+            return false;
+        }
+        CRITICAL_SECTION() {
+            if (!servicing_ && !dma_irq_depth_ && !task_list_) {
+                servicing_ = true;
+                reserved = true;
+            }
+        }
+        if (!reserved) {
+            osDelay(1);
+        }
+    }
+
+    HAL_StatusTypeDef status = HAL_ERROR;
+    const uint32_t budget = configure(config) ? remaining() : 0;
+    if (budget) {
+        ncs_gpio.write(false);
+        if (tx_buf && rx_buf) {
+            status = HAL_SPI_TransmitReceive(hspi_, const_cast<uint8_t*>(tx_buf), rx_buf, length, budget);
+        } else if (tx_buf) {
+            status = HAL_SPI_Transmit(hspi_, const_cast<uint8_t*>(tx_buf), length, budget);
+        } else {
+            status = HAL_SPI_Receive(hspi_, rx_buf, length, budget);
+        }
+        ncs_gpio.write(true);
+        hspi_->pTxBuffPtr = nullptr;
+        hspi_->pRxBuffPtr = nullptr;
+        if (status != HAL_OK) {
+            // Polling can exit before the HAL drains a full-duplex response.
+            __HAL_SPI_DISABLE(hspi_);
+            __HAL_SPI_CLEAR_OVRFLAG(hspi_);
+            reinitialize_ = true;
+        }
+    }
+
+    CRITICAL_SECTION() {
+        servicing_ = false;
+    }
+    service();
+    return status == HAL_OK;
 }
 
 // The HAL can invoke completion and error callbacks from the same DMA IRQ.

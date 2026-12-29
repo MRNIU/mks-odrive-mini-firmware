@@ -270,6 +270,32 @@ bool check_board_version(const uint8_t* otp_ptr) {
 }
 
 void system_init() {
+#if HW_VERSION_MINOR == 6 && HW_VERSION_VOLTAGE == 56
+    // 上电后的启动检查可能追加一次软件复位。main 已保存并清除 RCC 标志。
+    if (odrv.system_stats_.reset_flags & (RCC_CSR_PORRSTF | RCC_CSR_BORRSTF)) {
+        // 在切换到外部晶振前保持驱动关闭，先写低电平再切换为输出。
+        __HAL_RCC_GPIOB_CLK_ENABLE();
+        HAL_GPIO_WritePin(EN_GATE_GPIO_Port, EN_GATE_Pin, GPIO_PIN_RESET);
+        GPIO_InitTypeDef gate{};
+        gate.Pin = EN_GATE_Pin;
+        gate.Mode = GPIO_MODE_OUTPUT_PP;
+        gate.Pull = GPIO_NOPULL;
+        gate.Speed = GPIO_SPEED_FREQ_LOW;
+        HAL_GPIO_Init(EN_GATE_GPIO_Port, &gate);
+
+        // SystemInit 已选择 HSI。用 SysTick 轮询 500 ms，不启用中断，等待不计入 HAL uptime。
+        constexpr uint32_t ticks = HSI_VALUE / 2;
+        static_assert(ticks - 1 <= SysTick_LOAD_RELOAD_Msk, "Cold start delay exceeds SysTick range");
+        SysTick->LOAD = ticks - 1;
+        SysTick->VAL = 0;
+        SysTick->CTRL = SysTick_CTRL_CLKSOURCE_Msk | SysTick_CTRL_ENABLE_Msk;
+        while (!(SysTick->CTRL & SysTick_CTRL_COUNTFLAG_Msk)) {}
+        SysTick->CTRL = 0;
+        SysTick->LOAD = 0;
+        SysTick->VAL = 0;
+    }
+#endif
+
     // Reset of all peripherals, Initializes the Flash interface and the Systick.
     HAL_Init();
 
